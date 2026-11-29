@@ -24,7 +24,13 @@ import ph.edu.ciit.shuttletracker.ui.theme.Brand
 
 /** Frame 10 - End trip confirmation. Hold the "End trip" button for 1.2 s to confirm. */
 @Composable
-internal fun EndTripDialog(visible: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun EndTripDialog(
+    visible: Boolean,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    title: String = "End trip?",
+    body: String = "Location sharing will stop. You can start the next trip when you're ready.",
+) {
     val t = rememberShow(visible, 240)
     val prog = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -43,14 +49,14 @@ internal fun EndTripDialog(visible: Boolean, onCancel: () -> Unit, onConfirm: ()
         },
     ) {
         FigmaBox(24f, 266f, 342f, 302f, Color.White, 28f, modifier = Modifier.consumeTaps())
-        FigmaText("End trip?", 48f, 294f, 24f, Brand.Navy, FontWeight.Bold)
+        FigmaText(title, 48f, 294f, 24f, Brand.Navy, FontWeight.Bold)
         FigmaText(
-            "Location sharing will stop. You can start the next trip when you're ready.",
-            48f, 341f, 12f, DC.Muted, FontWeight.Normal, w = 240f, lineHeight = 16f,
+            body,
+            48f, 334f, 13f, DC.Muted, FontWeight.Normal, w = 294f, lineHeight = 17f,
         )
         FigmaBox(48f, 407f, 294f, 52f, Brand.Navy, 20f)
         FigmaBox(48f, 407f, (294f * prog.value).coerceAtLeast(1f), 52f, Brand.Cyan, 20f, alpha = if (prog.value > 0.001f) 0.45f else 0f)
-        FigmaText("End trip", 48f, 424f, 14f, Color.White, FontWeight.Bold, w = 294f, align = TextAlign.Center)
+        FigmaText(title.removeSuffix("?"), 48f, 424f, 15f, Color.White, FontWeight.Bold, w = 294f, align = TextAlign.Center)
         FigmaBox(
             48f, 407f, 294f, 52f, Color.Transparent, 20f,
             modifier = Modifier.pointerInput(Unit) {
@@ -67,7 +73,7 @@ internal fun EndTripDialog(visible: Boolean, onCancel: () -> Unit, onConfirm: ()
                 })
             },
         ) {}
-        FigmaText("Hold for 1.2 seconds to confirm", 48f, 471f, 10f, DC.Muted, FontWeight.Normal, w = 294f, align = TextAlign.Center)
+        FigmaText("Hold for 1.2 seconds to confirm", 48f, 469f, 12f, DC.Muted, FontWeight.Normal, w = 294f, align = TextAlign.Center)
         PressButton("Cancel", 48f, 503f, 294f, 52f, onCancel, color = Brand.PageBg, textColor = Brand.Navy, radius = 20f, size = 14f, weight = FontWeight.Bold)
     }
 }

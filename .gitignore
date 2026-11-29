@@ -8,3 +8,8 @@
 /captures
 .externalNativeBuild
 .cxx
+
+# admin tools
+/tools/node_modules
+/tools/service-account.json
+app/google-services.json

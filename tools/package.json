@@ -1,0 +1,8 @@
+{
+  "name": "ciit-shuttle-admin-tools",
+  "private": true,
+  "description": "One-time admin scripts: enable TOTP MFA, set driver roles, reset a lost authenticator, upload the schedule.",
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  }
+}

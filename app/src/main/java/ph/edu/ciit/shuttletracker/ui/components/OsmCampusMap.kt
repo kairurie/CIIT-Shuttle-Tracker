@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -22,10 +20,10 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
-import ph.edu.ciit.shuttletracker.data.LocationProvider
-import ph.edu.ciit.shuttletracker.data.ShuttleSim
-import ph.edu.ciit.shuttletracker.data.Tower
-import ph.edu.ciit.shuttletracker.data.TowerGeo
+import ph.edu.ciit.shuttletracker.ShuttleApp
+import ph.edu.ciit.shuttletracker.domain.RouteGeo
+import ph.edu.ciit.shuttletracker.domain.Tower
+import ph.edu.ciit.shuttletracker.domain.TowerGeo
 import ph.edu.ciit.shuttletracker.ui.figma.DESIGN_W
 import ph.edu.ciit.shuttletracker.ui.figma.figma
 import ph.edu.ciit.shuttletracker.ui.theme.Brand
@@ -40,16 +38,17 @@ fun OsmCampusMap(
     from: Tower,
     shuttleProgress: Float?,
     mapHeight: Float,
+    shuttlePos: TowerGeo.P?,
 ) {
     val ctx = LocalContext.current
-    val sim by ShuttleSim.state.collectAsState()
+    val hasLoc = (ctx.applicationContext as ShuttleApp).graph.location.hasPermission()
     val a = TowerGeo.interweave
     val b = TowerGeo.glitch
 
     val shuttle: GeoPoint? = when {
         shuttleProgress == null -> null
-        sim.lat != null && sim.lng != null -> GeoPoint(sim.lat!!, sim.lng!!)
-        else -> TowerGeo.lerp(TowerGeo.of(from), TowerGeo.of(from.other), shuttleProgress).gp()
+        shuttlePos != null -> shuttlePos.gp()
+        else -> RouteGeo.pointAt(RouteGeo.path(from, from.other), shuttleProgress.toDouble()).gp()
     }
 
     val mapView = remember {
@@ -64,7 +63,7 @@ fun OsmCampusMap(
             controller.setZoom(17.0)
             controller.setCenter(GeoPoint((a.lat + b.lat) / 2, (a.lng + b.lng) / 2))
             overlays.add(Polyline().apply {
-                setPoints(listOf(a.gp(), b.gp()))
+                setPoints(RouteGeo.path(Tower.INTERWEAVE, Tower.GLITCH).map { it.gp() })
                 outlinePaint.color = Brand.Cyan.toArgb()
                 outlinePaint.strokeWidth = 14f
             })
@@ -85,9 +84,13 @@ fun OsmCampusMap(
         }
     }
 
+    val myLocation = remember { arrayOfNulls<MyLocationNewOverlay>(1) }
     DisposableEffect(Unit) {
         mapView.onResume()
-        onDispose { mapView.onPause(); mapView.onDetach() }
+        onDispose {
+            myLocation[0]?.disableMyLocation() // stop GPS when the map leaves the screen
+            mapView.onPause(); mapView.onDetach()
+        }
     }
 
     Box(modifier.figma(0f, 0f, DESIGN_W, mapHeight)) {
@@ -95,9 +98,10 @@ fun OsmCampusMap(
             modifier = Modifier.fillMaxSize(),
             factory = { mapView },
             update = { mv ->
-                if (mv.tag == null && LocationProvider.hasPermission(ctx)) {
+                if (mv.tag == null && hasLoc) {
                     val me = MyLocationNewOverlay(GpsMyLocationProvider(ctx), mv)
                     me.enableMyLocation()
+                    myLocation[0] = me
                     mv.overlays.add(me)
                     mv.tag = "me"
                 }

@@ -81,6 +81,11 @@ dependencies {
     // OpenStreetMap (free, no key)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    // QR code for the Google Authenticator setup screen (generated on the phone, never uploaded)
+    implementation("com.google.zxing:core:3.5.3")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }
 
 // Firebase is switched on automatically once you drop google-services.json into the app/ folder.

@@ -54,3 +54,13 @@ fun GlitchTexture(x: Float, y: Float, w: Float, h: Float) {
         }
     }
 }
+
+/** Navy header block (0..[h]) with the dimmed glitch texture on the right, used by full-screen pages. */
+@Composable
+fun DimmedGlitchHeader(h: Float = 176f) {
+    Canvas(Modifier.figma(0f, 0f, 390f, h)) { drawRect(Brand.Navy, size = size) }
+    GlitchTexture(150f, 30f, 240f, 73f)
+    Canvas(Modifier.figma(150f, 30f, 240f, 73f)) {
+        drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Brand.Navy, Brand.Navy.copy(alpha = 0.5f))), size = size)
+    }
+}

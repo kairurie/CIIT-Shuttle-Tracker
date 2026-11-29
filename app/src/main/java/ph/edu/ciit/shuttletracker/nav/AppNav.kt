@@ -1,55 +1,66 @@
 package ph.edu.ciit.shuttletracker.nav
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import ph.edu.ciit.shuttletracker.data.AuthRepository
-import ph.edu.ciit.shuttletracker.data.CloudSync
-import ph.edu.ciit.shuttletracker.data.Role
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ph.edu.ciit.shuttletracker.auth.AuthViewModel
+import ph.edu.ciit.shuttletracker.domain.LoginStep
+import ph.edu.ciit.shuttletracker.domain.Role
 import ph.edu.ciit.shuttletracker.driver.DriverRoot
 import ph.edu.ciit.shuttletracker.screens.loading.LoadingScreen
+import ph.edu.ciit.shuttletracker.screens.login.CodeScreen
+import ph.edu.ciit.shuttletracker.screens.login.EnrollScreen
 import ph.edu.ciit.shuttletracker.screens.login.LoginScreen
+import ph.edu.ciit.shuttletracker.screens.login.LostAuthenticatorSheet
+import ph.edu.ciit.shuttletracker.screens.login.NotConfiguredScreen
+import ph.edu.ciit.shuttletracker.screens.login.VerifyEmailScreen
 import ph.edu.ciit.shuttletracker.student.StudentRoot
 
-private enum class Dest { LOADING, LOGIN, STUDENT, DRIVER }
-
+/** Loading -> (App not configured | login steps) -> Student or Driver panel (role from the database). */
 @Composable
-fun AppNav() {
-    val ctx = LocalContext.current
-    var dest by remember { mutableStateOf(Dest.LOADING) }
+fun AppNav(vm: AuthViewModel = viewModel()) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var loadingDone by rememberSaveable { mutableStateOf(false) }
+    var showLost by remember { mutableStateOf(false) }
 
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        CloudSync.restartLocation() // start GPS as soon as the person answered
-    }
-    val requestPerms: () -> Unit = {
-        val list = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
-        permLauncher.launch(list.toTypedArray())
+    val step = ui.step
+    val key = when {
+        !loadingDone -> "loading"
+        ui.notConfigured -> "notConfigured"
+        step == null -> "loading"
+        step is LoginStep.SignedIn && ui.reenrolling -> "reenroll"
+        step is LoginStep.SignedIn -> "in_${step.account.role}"
+        else -> step::class.simpleName ?: "x"
     }
 
-    // live sync with Firebase only while a panel is open (does nothing if Firebase is not set up)
-    LaunchedEffect(dest) {
-        when (dest) {
-            Dest.STUDENT -> CloudSync.start(ctx, Role.STUDENT)
-            Dest.DRIVER -> { CloudSync.start(ctx, Role.DRIVER); requestPerms() }
-            else -> CloudSync.stop()
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(key, animationSpec = tween(450), label = "nav") { k ->
+            when (k) {
+                "loading" -> LoadingScreen(onFinished = { loadingDone = true })
+                "notConfigured" -> NotConfiguredScreen()
+                "reenroll" -> EnrollScreen(ui, mandatory = false, onConfirm = vm::confirmEnrollment, onRetry = vm::startEnrollment,
+                    onBack = vm::cancelReEnroll, onLost = { showLost = true })
+                "in_${Role.DRIVER}", "in_${Role.STUDENT}" -> {
+                    val acc = (step as? LoginStep.SignedIn)?.account
+                    if (acc != null) {
+                        if (acc.role == Role.DRIVER) DriverRoot(acc, onSignOut = vm::signOut, onReEnroll = vm::reEnroll)
+                        else StudentRoot(acc, onSignOut = vm::signOut, onReEnroll = vm::reEnroll)
+                    }
+                }
+                else -> when (val s = step) {
+                    is LoginStep.NeedsVerification -> VerifyEmailScreen(s.email, ui, vm::resendVerification, vm::checkVerified, vm::backToLogin)
+                    is LoginStep.NeedsEnrollment -> EnrollScreen(ui, s.mandatory, vm::confirmEnrollment, vm::startEnrollment, vm::backToLogin) { showLost = true }
+                    LoginStep.NeedsCode -> CodeScreen(ui, vm::submitCode, vm::backToLogin) { showLost = true }
+                    else -> LoginScreen(ui, vm::signIn, vm::signUp, vm::forgotPassword, vm::clearMessages)
+                }
+            }
         }
-    }
-
-    Crossfade(dest, animationSpec = tween(450), label = "nav") { d ->
-        when (d) {
-            Dest.LOADING -> LoadingScreen(onFinished = { dest = Dest.LOGIN })
-            Dest.LOGIN -> LoginScreen(onLoggedIn = { acc ->
-                // role detection: driver account -> driver panel, otherwise student panel
-                dest = if (acc.role == Role.DRIVER) Dest.DRIVER else Dest.STUDENT
-            })
-            Dest.STUDENT -> StudentRoot(onSignOut = { AuthRepository.logout(); dest = Dest.LOGIN }, onRequestLocation = requestPerms)
-            Dest.DRIVER -> DriverRoot(onSignOut = { AuthRepository.logout(); dest = Dest.LOGIN })
-        }
+        LostAuthenticatorSheet(showLost) { showLost = false }
     }
 }

@@ -36,7 +36,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import ph.edu.ciit.shuttletracker.R
-import ph.edu.ciit.shuttletracker.data.Tower
+import ph.edu.ciit.shuttletracker.domain.DispatchRules
+import ph.edu.ciit.shuttletracker.domain.Shuttle
+import ph.edu.ciit.shuttletracker.domain.Tower
+import ph.edu.ciit.shuttletracker.domain.TowerQueue
 import ph.edu.ciit.shuttletracker.ui.figma.FigmaBox
 import ph.edu.ciit.shuttletracker.ui.figma.FigmaCircle
 import ph.edu.ciit.shuttletracker.ui.figma.FigmaImage
@@ -72,7 +75,7 @@ internal object DC {
     val PowerOff = Color(0xFFE1E8EC)
 }
 
-internal fun Tower.short(): String = if (this == Tower.INTERWEAVE) "Interweave" else "Glitch Tower"
+internal fun Tower.short(): String = short
 
 /** Full-canvas container so children (placed with x/y/w/h) are always inside their parent's bounds. */
 @Composable
@@ -206,25 +209,29 @@ internal fun DriverHeader(
     titleSize: Float,
     onProfile: () -> Unit,
     showChips: Boolean = true,
+    gpsChip: String = "",
+    netChip: String = "",
+    netOk: Boolean = true,
 ) {
     FigmaBox(0f, 0f, 390f, 132f, Brand.Navy)
     SlatTexture(234f, 12f, 156f, 49f)
     FigmaImage(R.drawable.logo_pin, 20f, 16f, 30f, 36f, contentScale = ContentScale.Fit, contentDescription = "CIIT Shuttle Tracker logo")
     FigmaText("SHUTTLE TRACKER", 58f, 28f, 11f, Color.White, FontWeight.SemiBold)
     SwapText(title, 24f, 65f, titleSize, Color.White, FontWeight.Bold)
-    FigmaText("Campus Loop - ST-01", 24f, 105f, 10f, Brand.MutedOnNavy.copy(red = 0xB8 / 255f, green = 0xD9 / 255f, blue = 0xE7 / 255f), FontWeight.SemiBold)
+    FigmaText("${Shuttle.ROUTE_NAME} · ${Shuttle.ID}", 24f, 104f, 12f, Color(0xFFB8D9E7), FontWeight.SemiBold)
     if (showChips) {
-        FigmaBox(230f, 100f, 76f, 24f, DC.Chip, 12f)
-        FigmaText("GPS strong", 230f, 105f, 10f, Color.White, FontWeight.SemiBold, w = 76f, align = TextAlign.Center)
-        FigmaBox(314f, 100f, 52f, 24f, DC.Chip, 12f)
-        FigmaText("84%", 314f, 105f, 10f, Color.White, FontWeight.SemiBold, w = 52f, align = TextAlign.Center)
+        // real connection status: GPS accuracy / age and database connection
+        FigmaBox(196f, 98f, 82f, 26f, DC.Chip, 13f)
+        FigmaText(gpsChip, 196f, 103f, 12f, Color.White, FontWeight.SemiBold, w = 82f, align = TextAlign.Center, maxLines = 1)
+        FigmaBox(284f, 98f, 82f, 26f, if (netOk) DC.Chip else DC.Danger, 13f)
+        FigmaText(netChip, 284f, 103f, 12f, Color.White, FontWeight.SemiBold, w = 82f, align = TextAlign.Center, maxLines = 1)
     }
-    // profile / sign-out button (not in Figma; sign-out needed)
+    // profile menu button (sign out, account, today's trips); 48-unit touch target
     FigmaBox(
-        334f, 18f, 32f, 32f, DC.Chip, shape = androidx.compose.foundation.shape.CircleShape,
-        modifier = Modifier.pressScale(onClick = onProfile),
+        322f, 10f, 48f, 48f, DC.Chip, shape = androidx.compose.foundation.shape.CircleShape,
+        modifier = Modifier.pressScale(onClick = onProfile), label = "Profile menu",
     ) {
-        Icon(Icons.Filled.Person, contentDescription = "Profile", tint = Color.White, modifier = Modifier.size(fdp(18f)))
+        Icon(Icons.Filled.Person, contentDescription = "Profile menu", tint = Color.White, modifier = Modifier.size(fdp(22f)))
     }
 }
 
@@ -236,24 +243,73 @@ internal fun DriverSheet() {
     FigmaBox(173f, 462f, 44f, 4f, DC.Handle, 2f)
 }
 
-/** The three stat tiles: waiting at each tower and seats left. */
+/**
+ * The three stat tiles: waiting at each tower (with "coming" count) and seats left. The OTHER tower's tile
+ * pulses yellow when someone waits there, so the driver can't miss it.
+ */
 @Composable
-internal fun StatTiles(waitingInterweave: Int, waitingGlitch: Int, seatsLeft: Int, full: Boolean) {
-    FigmaBox(24f, 578f, 106f, 82f, Brand.Navy, 16f)
-    SwapText(waitingInterweave.toString(), 36f, 586f, 28f, Color.White, FontWeight.Bold)
-    FigmaText("Interweave", 36f, 622f, 13f, Color.White, FontWeight.Bold)
-    FigmaText("waiting", 36f, 639f, 9f, Color(0xFFB8D9E7), FontWeight.Medium)
-
-    FigmaBox(142f, 578f, 106f, 82f, Color.White, 16f, borderColor = DC.Border)
-    SwapText(waitingGlitch.toString(), 154f, 586f, 28f, Brand.Navy, FontWeight.Bold)
-    FigmaText("Glitch Tower", 154f, 622f, 13f, Brand.Navy, FontWeight.Bold)
-    FigmaText("waiting", 154f, 639f, 9f, DC.Muted, FontWeight.Medium)
+internal fun StatTiles(qInterweave: TowerQueue, qGlitch: TowerQueue, seatsLeft: Int, full: Boolean, here: Tower? = null) {
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "otherPulse").animateFloat(
+        0.6f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "p",
+    )
+    StatTile(24f, Tower.INTERWEAVE, qInterweave, navy = true, alert = here != null && here != Tower.INTERWEAVE && qInterweave.total > 0, pulse = pulse)
+    StatTile(142f, Tower.GLITCH, qGlitch, navy = false, alert = here != null && here != Tower.GLITCH && qGlitch.total > 0, pulse = pulse)
 
     val bg by animateColorAsState(if (full) DC.DangerBg else DC.AmberBg, tween(300), label = "seatBg")
     val fg by animateColorAsState(if (full) DC.Danger else DC.AmberText, tween(300), label = "seatFg")
     FigmaBox(260f, 578f, 106f, 82f, bg, 16f)
-    SwapText(seatsLeft.toString(), 272f, 586f, 28f, fg, FontWeight.Bold)
-    FigmaText("Seats left", 272f, 622f, 13f, fg, FontWeight.Bold)
+    SwapText(seatsLeft.toString(), 272f, 582f, 30f, fg, FontWeight.Bold)
+    FigmaText("Seats left", 272f, 618f, 13f, fg, FontWeight.Bold)
+    FigmaText("of ${Shuttle.CAPACITY}", 272f, 637f, 12f, fg, FontWeight.Medium)
+}
+
+@Composable
+private fun StatTile(x: Float, t: Tower, q: TowerQueue, navy: Boolean, alert: Boolean, pulse: Float) {
+    val bg = when { alert -> Brand.Yellow; navy -> Brand.Navy; else -> Color.White }
+    val fg = if (navy && !alert) Color.White else Brand.Navy
+    FigmaBox(x, 578f, 106f, 82f, bg, 16f, borderColor = if (!navy && !alert) DC.Border else null, alpha = if (alert) pulse else 1f)
+    SwapText(q.waiting.toString(), x + 12f, 582f, 30f, fg, FontWeight.Bold)
+    FigmaText(t.short, x + 12f, 618f, 13f, fg, FontWeight.Bold, w = 90f, maxLines = 1)
+    FigmaText(if (q.coming > 0) "waiting +${q.coming} coming" else "waiting", x + 12f, 637f, 12f,
+        if (navy && !alert) Color(0xFFB8D9E7) else DC.Muted, FontWeight.Medium, w = 92f, maxLines = 1)
+}
+
+/** Small "Trips today" stat tile (map area, bottom right). Tap = today's trips list. */
+@Composable
+internal fun TripsTile(count: Int, onClick: () -> Unit) {
+    FigmaBox(270f, 360f, 96f, 76f, Color.White, 16f, shadow = 6f, modifier = Modifier.pressScale(scaleTo = 0.95f, onClick = onClick),
+        label = "Trips today: $count. Open today's trips") {}
+    FigmaText("TRIPS TODAY", 282f, 370f, 12f, DC.Muted, FontWeight.SemiBold, w = 80f, maxLines = 1)
+    SwapText(count.toString(), 282f, 388f, 30f, Brand.Navy, FontWeight.Bold)
+}
+
+/** Dispatch advisor card: verdict, plain-language reason, countdown in the title. Advice only. */
+@Composable
+internal fun AdvisorCard(advice: DispatchRules.Advice, y: Float = 244f, compact: Boolean = false) {
+    val (bg, fg) = when (advice.verdict) {
+        DispatchRules.Verdict.LEAVE_NOW -> Color(0xFFE1F5EC) to Color(0xFF126B50)
+        DispatchRules.Verdict.LEAVE_FULL -> DC.DangerBg to DC.Danger
+        DispatchRules.Verdict.WAIT -> DC.AmberBg to DC.AmberText
+        DispatchRules.Verdict.HOLD_SCHEDULE -> Color.White to Brand.Navy
+    }
+    val h = if (compact) 64f else 104f
+    FigmaBox(24f, y, 238f, h, bg, 20f, shadow = 6f, borderColor = if (bg == Color.White) DC.Border else null)
+    FigmaText("ADVICE · YOU DECIDE", 40f, y + 10f, 12f, fg.copy(alpha = 0.8f), FontWeight.SemiBold, maxLines = 1)
+    FigmaText(advice.title, 40f, y + 28f, if (compact) 16f else 20f, fg, FontWeight.Bold, w = 214f, maxLines = 1)
+    if (!compact) FigmaText(advice.reason, 40f, y + 58f, 13f, fg, FontWeight.Medium, w = 214f, maxLines = 2, lineHeight = 17f)
+}
+
+/** Unmissable, non-modal banner under the header (new student waiting at the other tower, info, errors). */
+@Composable
+internal fun TopBanner(visible: Boolean, text: String, bg: Color = Brand.Yellow, fg: Color = Brand.Navy) {
+    val t = rememberShow(visible, 260)
+    if (t <= 0.01f) return
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = t; translationY = (1f - t) * -20f * density }) {
+        FigmaBox(16f, 136f, 358f, 52f, bg, 18f, shadow = 10f)
+        FigmaText(text, 28f, 152f, 15f, fg, FontWeight.Bold, w = 334f, align = TextAlign.Center, maxLines = 1)
+    }
 }
 
 /**
@@ -295,25 +351,24 @@ internal fun DriverControls(
         modifier = Modifier.pressScale(onClick = onPower),
     ) {
         Icon(
-            androidx.compose.material.icons.Icons.Filled.PowerSettingsNew, contentDescription = "Power",
+            androidx.compose.material.icons.Icons.Filled.PowerSettingsNew, contentDescription = if (active) "Go offline" else "Go online",
             tint = if (active) Color.White else Color(0xFFF7FAFB), modifier = Modifier.size(fdp(24f)),
         )
     }
 
     if (active) {
-        FigmaText(statusTitle, 84f, 741f, 12f, Brand.Navy, FontWeight.Bold)
-        FigmaText(statusSub, 84f, 762f, 10f, DC.Muted, FontWeight.Medium)
+        FigmaText(statusTitle, 84f, 738f, 16f, Brand.Navy, FontWeight.Bold, w = 180f, maxLines = 1)
+        FigmaText(statusSub, 84f, 762f, 12f, DC.Muted, FontWeight.Medium, w = 180f, maxLines = 1)
     } else {
-        FigmaBox(84f, 736f, 93f, 24f, Brand.PageBg, 12f)
-        FigmaText("Offline - Off", 84f, 741f, 10f, DC.Muted, FontWeight.SemiBold, w = 93f, align = TextAlign.Center)
-        FigmaText("Tap to start the next trip", 84f, 769f, 11f, Brand.Navy, FontWeight.SemiBold)
+        FigmaBox(84f, 736f, 112f, 26f, Brand.PageBg, 13f)
+        FigmaText("Offline", 84f, 741f, 12f, DC.Muted, FontWeight.SemiBold, w = 112f, align = TextAlign.Center)
+        FigmaText(statusSub, 84f, 768f, 12f, Brand.Navy, FontWeight.SemiBold, w = 180f, maxLines = 1)
     }
 
-    FigmaText("Edit Departure", 276f, 752f, 11f, Brand.Navy, FontWeight.Bold)
-    FigmaBox(270f, 736f, 102f, 52f, Color.Transparent, 12f, modifier = Modifier.pressScale(scaleTo = 0.94f, onClick = onEdit))
-    FigmaText("Today's schedule", 24f, 810f, 11f, Brand.Navy, FontWeight.SemiBold)
-    FigmaBox(16f, 792f, 148f, 48f, Color.Transparent, 12f, modifier = Modifier.pressScale(scaleTo = 0.95f, onClick = onSchedule))
-    FigmaText("Sample data · counts only", 222f, 813f, 9f, DC.Muted, FontWeight.Normal)
+    FigmaText("Edit departure", 266f, 752f, 13f, Brand.Navy, FontWeight.Bold, w = 106f, align = TextAlign.Center)
+    FigmaBox(266f, 736f, 106f, 52f, Color.Transparent, 12f, modifier = Modifier.pressScale(scaleTo = 0.94f, onClick = onEdit), label = "Edit departure")
+    FigmaText("Today's schedule ›", 24f, 808f, 13f, Brand.Navy, FontWeight.SemiBold)
+    FigmaBox(16f, 794f, 180f, 48f, Color.Transparent, 12f, modifier = Modifier.pressScale(scaleTo = 0.95f, onClick = onSchedule), label = "Today's schedule")
 }
 
 /** "Sent to N students" toast that slides up above the sheet. */
@@ -333,9 +388,19 @@ internal fun SentToast(visible: Boolean, text: String) {
     }
 }
 
-/** Profile menu with Sign out. */
+/** One row of the profile menu. */
+internal data class MenuItem(val text: String, val onClick: () -> Unit)
+
+/** Profile menu: driver info, last sync, actions (today's trips, account, toggles, ...), sign out. */
 @Composable
-internal fun ProfileMenu(visible: Boolean, onDismiss: () -> Unit, onSignOut: () -> Unit) {
+internal fun ProfileMenu(
+    visible: Boolean,
+    email: String,
+    lastSync: String,
+    items: List<MenuItem>,
+    onDismiss: () -> Unit,
+    onSignOut: () -> Unit,
+) {
     val t = rememberShow(visible, 200)
     if (t > 0.001f) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } })
@@ -347,11 +412,20 @@ internal fun ProfileMenu(visible: Boolean, onDismiss: () -> Unit, onSignOut: () 
                 transformOrigin = TransformOrigin(0.94f, 0.07f)
             },
         ) {
-            FigmaBox(206f, 58f, 160f, 108f, Color.White, 16f, shadow = 12f, modifier = Modifier.consumeTaps())
-            FigmaText("Driver ST-01", 222f, 72f, 12f, Brand.Navy, FontWeight.Bold)
-            FigmaText("Campus Loop", 222f, 89f, 10f, DC.Muted, FontWeight.Medium)
-            FigmaBox(222f, 108f, 128f, 1f, DC.Border)
-            PressButton("Sign out", 214f, 118f, 144f, 38f, onSignOut, DC.DangerBg, DC.Danger, radius = 12f, size = 12f, weight = FontWeight.Bold)
+            val h = 92f + items.size * 50f + 60f
+            FigmaBox(118f, 62f, 256f, h, Color.White, 16f, shadow = 12f, modifier = Modifier.consumeTaps())
+            FigmaText("Driver ${Shuttle.ID}", 134f, 76f, 14f, Brand.Navy, FontWeight.Bold)
+            FigmaText(email, 134f, 96f, 12f, DC.Muted, FontWeight.Medium, w = 228f, maxLines = 1)
+            FigmaText(lastSync, 134f, 114f, 12f, DC.Muted, FontWeight.Medium, w = 228f, maxLines = 1)
+            FigmaBox(134f, 138f, 224f, 1f, DC.Border)
+            items.forEachIndexed { i, item ->
+                val y = 146f + i * 50f
+                FigmaBox(126f, y, 240f, 46f, Color.Transparent, 10f,
+                    modifier = Modifier.pressScale(scaleTo = 0.97f, onClick = item.onClick), label = item.text) {}
+                FigmaText(item.text, 138f, y + 13f, 14f, Brand.Navy, FontWeight.SemiBold, w = 220f, maxLines = 1)
+            }
+            PressButton("Sign out", 134f, 146f + items.size * 50f + 6f, 224f, 46f, onSignOut, DC.DangerBg, DC.Danger,
+                radius = 12f, size = 14f, weight = FontWeight.Bold)
         }
     }
 }

@@ -13,7 +13,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import ph.edu.ciit.shuttletracker.BuildConfig
-import ph.edu.ciit.shuttletracker.data.Tower
+import ph.edu.ciit.shuttletracker.domain.Tower
+import ph.edu.ciit.shuttletracker.domain.TowerGeo
 import ph.edu.ciit.shuttletracker.ui.figma.DESIGN_H
 import ph.edu.ciit.shuttletracker.ui.figma.DESIGN_W
 import ph.edu.ciit.shuttletracker.ui.figma.figma
@@ -50,13 +51,15 @@ fun CampusMap(
     showRoute: Boolean = true,
     youAt: Offset? = null,
     mapHeight: Float = DESIGN_H,
+    /** Live GPS of the shuttle as published by the driver (real maps use it; the drawn map uses progress). */
+    shuttlePos: TowerGeo.P? = null,
 ) {
     if (BuildConfig.USE_GOOGLE_MAPS) {
-        GoogleCampusMap(modifier, from, shuttleProgress, mapHeight)
+        GoogleCampusMap(modifier, from, shuttleProgress, mapHeight, shuttlePos)
         return
     }
     if (BuildConfig.USE_OSM_MAPS) {
-        OsmCampusMap(modifier, from, shuttleProgress, mapHeight)
+        OsmCampusMap(modifier, from, shuttleProgress, mapHeight, shuttlePos)
         return
     }
     val pulse = rememberInfiniteTransition(label = "pulse")

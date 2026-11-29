@@ -4,37 +4,48 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.composed
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import ph.edu.ciit.shuttletracker.data.Account
-import ph.edu.ciit.shuttletracker.data.AuthRepository
-import ph.edu.ciit.shuttletracker.data.LoginResult
+import ph.edu.ciit.shuttletracker.auth.AuthUi
+import ph.edu.ciit.shuttletracker.domain.SCHOOL_DOMAIN
 import ph.edu.ciit.shuttletracker.ui.components.*
 import ph.edu.ciit.shuttletracker.ui.figma.*
 import ph.edu.ciit.shuttletracker.ui.theme.AppFont
 import ph.edu.ciit.shuttletracker.ui.theme.Brand
 
-/** Login. AuthRepository decides if the account is a driver or student; [onLoggedIn] gets the account with its role. */
+/**
+ * Login / student sign-up / forgot password. Same navy look as before; drivers and students use the same
+ * login and the app opens the right panel after the second factor.
+ */
 @Composable
-fun LoginScreen(onLoggedIn: (Account) -> Unit) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+fun LoginScreen(
+    ui: AuthUi,
+    onLogin: (String, String) -> Unit,
+    onSignUp: (String, String) -> Unit,
+    onForgot: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") } // never saved to the bundle
     var showPw by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var signUp by rememberSaveable { mutableStateOf(false) }
+    val error = ui.error
+    val busy = ui.busy
 
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) { intro.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
@@ -42,61 +53,69 @@ fun LoginScreen(onLoggedIn: (Account) -> Unit) {
     LaunchedEffect(error) {
         if (error != null) { for (v in listOf(-10f, 10f, -6f, 6f, 0f)) shake.animateTo(v, tween(50)) }
     }
-    LaunchedEffect(busy) {
-        if (busy) {
-            kotlinx.coroutines.delay(700)
-            when (val r = AuthRepository.login(ctx, email, password)) {
-                is LoginResult.Success -> onLoggedIn(r.account)
-                is LoginResult.Error -> { error = r.message; busy = false }
-            }
-        }
-    }
 
     val a = intro.value
-    FigmaScreen(background = Brand.PageBg, scrollable = true) {
+    val submit = { if (!busy) { if (signUp) onSignUp(email, password) else onLogin(email, password) } }
+    FigmaScreen(background = Brand.PageBg, topInsetColor = Brand.Navy) {
         FigmaBox(0f, 0f, 390f, 330f, Brand.Navy)
         GlitchTexture(0f, 0f, 390f, 40f)
         PinLogo(x = 150f, y = 70f, w = 90f, offsetY = (1f - a) * 24f, alpha = a)
         FigmaText("CIIT Shuttle Tracker", 0f, 232f, 24f, Brand.White, FontWeight.Bold, w = 390f, align = TextAlign.Center)
-        FigmaText("Sign in with your school account", 0f, 268f, 14f, Brand.MutedOnNavy, FontWeight.Medium, w = 390f, align = TextAlign.Center)
+        FigmaText(if (signUp) "Create your student account" else "Sign in with your school account", 0f, 268f, 14f,
+            Brand.MutedOnNavy, FontWeight.Medium, w = 390f, align = TextAlign.Center)
 
-        // card + fields (each its own layer)
-        FigmaBox(24f, 300f + (1f - a) * 40f, 342f, 330f, Brand.White, 24f, shadow = 12f)
-        FigmaText("Email", 48f, 328f + (1f - a) * 40f, 13f, Brand.Navy, FontWeight.SemiBold)
-        FigmaBox(48f + shake.value, 350f, 294f, 52f, Brand.PageBg, 14f, borderColor = if (error != null) Brand.Pink else Brand.SheetHandle) {
-            Field(email, { email = it; error = null }, "student@ciit.edu.ph", false, KeyboardType.Email)
+        FigmaBox(24f, 300f + (1f - a) * 40f, 342f, 380f, Brand.White, 24f, shadow = 12f)
+        FigmaText("School email", 48f, 324f, 13f, Brand.Navy, FontWeight.SemiBold)
+        FigmaBox(48f + shake.value, 346f, 294f, 52f, Brand.PageBg, 14f, borderColor = if (error != null) Brand.Pink else Brand.SheetHandle) {
+            Field(email, { email = it; onClear() }, "name@$SCHOOL_DOMAIN", false, KeyboardType.Email, ImeAction.Next, "Email")
         }
-        FigmaText("Password", 48f, 418f, 13f, Brand.Navy, FontWeight.SemiBold)
-        FigmaBox(48f + shake.value, 440f, 294f, 52f, Brand.PageBg, 14f, borderColor = if (error != null) Brand.Pink else Brand.SheetHandle) {
-            Field(password, { password = it; error = null }, "Password", !showPw, KeyboardType.Password)
+        FigmaText("Password", 48f, 412f, 13f, Brand.Navy, FontWeight.SemiBold)
+        FigmaBox(48f + shake.value, 434f, 294f, 52f, Brand.PageBg, 14f, borderColor = if (error != null) Brand.Pink else Brand.SheetHandle) {
+            Field(password, { password = it; onClear() }, if (signUp) "At least 8 characters" else "Password", !showPw,
+                KeyboardType.Password, ImeAction.Done, "Password", onDone = submit)
         }
-        FigmaText(if (showPw) "Hide" else "Show", 290f, 418f, 13f, Brand.Blue, FontWeight.SemiBold,
-            modifier = Modifier.clickableNoRipple { showPw = !showPw })
-        if (error != null) FigmaText(error!!, 48f, 502f, 12f, Brand.Pink, FontWeight.Medium, w = 294f)
-        FigmaButton(if (busy) "Signing in…" else "Log in", 48f, 540f, 294f, 56f,
-            onClick = { if (!busy) busy = true }, enabled = !busy, radius = 18f)
+        FigmaBox(270f, 404f, 72f, 30f, onClick = { showPw = !showPw }, label = if (showPw) "Hide password" else "Show password") {}
+        FigmaText(if (showPw) "Hide" else "Show", 300f, 412f, 13f, Brand.Blue, FontWeight.SemiBold)
 
-        FigmaText("Drivers and students use the same login.", 0f, 660f, 12f, Brand.MapLabel, w = 390f, align = TextAlign.Center)
-        FigmaText("The app opens the right panel for your account.", 0f, 680f, 12f, Brand.MapLabel, w = 390f, align = TextAlign.Center)
+        val msg = error ?: ui.info
+        if (msg != null) FigmaText(msg, 48f, 494f, 12f, if (error != null) Brand.Pink else Brand.Blue, FontWeight.Medium, w = 294f, lineHeight = 15f)
+        FigmaButton(
+            when { busy && signUp -> "Creating account…"; busy -> "Signing in…"; signUp -> "Create account"; else -> "Log in" },
+            48f, 534f, 294f, 56f, onClick = submit, enabled = !busy, radius = 18f,
+        )
+        if (!signUp) {
+            FigmaBox(48f, 600f, 140f, 44f, onClick = { onForgot(email) }, label = "Forgot password") {}
+            FigmaText("Forgot password?", 48f, 612f, 13f, Brand.Blue, FontWeight.SemiBold)
+        }
+        FigmaBox(196f, 600f, 146f, 44f, onClick = { signUp = !signUp; onClear() }, label = if (signUp) "Back to log in" else "Create student account") {}
+        FigmaText(if (signUp) "‹ Back to log in" else "New student? Sign up", 196f, 612f, 13f, Brand.Navy, FontWeight.Bold, w = 146f, align = TextAlign.End)
+
+        FigmaText("Drivers and students use the same login.", 0f, 700f, 12f, Brand.MapLabel, w = 390f, align = TextAlign.Center)
+        FigmaText("Two-step verification with Google Authenticator is required.", 24f, 720f, 12f, Brand.MapLabel, w = 342f, align = TextAlign.Center)
+        FigmaText("Driver accounts are created by the admin.", 0f, 740f, 12f, Brand.MapLabel, w = 390f, align = TextAlign.Center)
         InterweaveBand(0f, 790f, 390f, 54f, alpha = 0.9f)
     }
 }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, hint: String, hide: Boolean, type: KeyboardType) {
+private fun Field(
+    value: String, onChange: (String) -> Unit, hint: String, hide: Boolean, type: KeyboardType, ime: ImeAction,
+    label: String, onDone: () -> Unit = {},
+) {
     Box(Modifier.figma(16f, 0f, 262f, 52f)) {
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = true,
             textStyle = TextStyle(color = Brand.Navy, fontSize = fsp(15f), fontFamily = AppFont),
             cursorBrush = SolidColor(Brand.Cyan),
-            keyboardOptions = KeyboardOptions(keyboardType = type),
+            keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = ime, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
             visualTransformation = if (hide) PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.figma(0f, 16f, 262f, 22f),
+            modifier = Modifier.figma(0f, 14f, 262f, 26f).semantics { contentDescription = label },
         )
         if (value.isEmpty()) FigmaText(hint, 0f, 16f, 15f, Brand.MapLabel)
     }
 }
 
-private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = composed {
+internal fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = composed {
     clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
 }

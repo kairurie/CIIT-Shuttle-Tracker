@@ -1,19 +1,29 @@
 # CIIT Shuttle Tracker (Kotlin / Jetpack Compose)
 
-Open this folder in Android Studio (Ladybug or newer) -> Sync -> Run.
+Live shuttle tracking between **Interweave Tower** and **Glitch Tower** (ST-01, 16 seats).
+- **Students** see a real ETA to their tower and a "Stay inside / Head down now" verdict, can tell the driver "I'm waiting" from either tower, and get alerts with the phone locked.
+- **The driver** sees how many students wait at each tower, gets "Leave now / Wait" advice, and has a trip counter.
 
-Test accounts (hard-coded in data/AuthRepository.kt):
-- student@ciit.edu.ph / stud3NT!  -> Student panel
-- driver@ciit.edu.ph  / driv3R!   -> Driver panel
+There's no demo mode. The app needs a configured Firebase project (see **SETUP_FIREBASE_AND_MAPS.md**). Without one it shows "App not configured".
 
-Flow: Loading (logo + travelling dot) -> Login (role detection) -> Student or Driver panel.
+## Run
+1. Follow `SETUP_FIREBASE_AND_MAPS.md`: Firebase, Identity Platform and TOTP, database rules, driver role.
+2. Put `google-services.json` in `app/`, open the project in Android Studio, then Sync and Run.
+3. Test with `TESTING.md`. It includes an emulator GPX route, so nobody has to walk between buildings.
 
-Every element is a free-positioned layer: FigmaBox/FigmaText/FigmaCircle(x, y, w, h) on a 390x844 canvas.
-Change the numbers to move anything; nothing is nested or constrained.
+## Code map
+| Package | What's there |
+|---|---|
+| `domain/` | Pure Kotlin, unit-tested: `Model`, `TowerGeo` + `RouteGeo` (polyline snapping), `ScheduleEngine` (Asia/Manila), `EtaCalculator` (ETA, verdict, class planner, smoothing), `DispatchRules` (driver advisor; tune here), `QueueAggregator`, `TripLog` (trip counter, arrival/departure detectors), `BoardingDetector`, `LoginFlow` (2FA state machine). |
+| `data/` | `ShuttleRepository` interface + `FirebaseShuttleRepository` (server time, `updateChildren`, transactions, onDisconnect), `AuthRepository` (email/password + TOTP MFA), `LocationProvider`, `Notifier`, `Prefs`. |
+| `driver/` | `DriverSession` (phases, GPS, heartbeat, auto messages, seats, trips), `DriverViewModel`, screens (ready / driving / dwell + advisor), sheets (notify, edit departure), schedule, today's trips. |
+| `student/` | `StudentSession` (pickup, queue entry, boarding/arrival detection, alerts), `StudentViewModel`, screens (where are you, live ETA, on board, arrived, not running, schedule, settings). |
+| `service/` | Foreground services: `DriverLocationService` (type location) and `StudentWaitService` (location or dataSync). |
+| `auth/`, `screens/login`, `screens/account` | Login, sign-up, verify email, Google Authenticator setup (QR), code entry, account. |
+| `ui/figma` | The free-positioned 390x844 canvas system (`FigmaScreen`, `FigmaBox`, `FigmaText`, …), now inset-aware and scrollable. |
+| `tools/admin.js` | Admin script: enable TOTP, set driver role, reset a lost authenticator, upload the schedule. |
 
-Demo: the shuttle is simulated (data/ShuttleSim.kt, 60 s trip). Real GPS + Firebase + Google Maps come next.
-Not yet done: Inter font (see ui/theme/Theme.kt), tower photos are placeholders in res/drawable-nodpi.
-This code has NOT been compiled yet - expect a few small import/type fixes on first build.
+Every element is still a free-positioned layer: `FigmaBox/FigmaText/FigmaCircle(x, y, w, h)` on a 390-wide canvas.
 
-## Live mode (Firebase + Google Maps)
-See SETUP_FIREBASE_AND_MAPS.md. Without those files the app runs on the offline simulator.
+Docs: `AUDIT.md` (flaws found), `DECISIONS.md` (defaults chosen), `TESTING.md`, `SETUP_FIREBASE_AND_MAPS.md`.
+Not bundled: the Inter font (see the TODO in `ui/theme/Theme.kt`). Tower photos are placeholders in `res/drawable-nodpi`.

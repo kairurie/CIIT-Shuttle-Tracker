@@ -1,24 +1,106 @@
 {
   "rules": {
+    // Realtime Database rules allow // comments. No helper functions exist, so these expressions repeat:
+    //   2FA      = auth.token.firebase.sign_in_second_factor != null   (session completed Google Authenticator)
+    //   DRIVER   = auth != null && 2FA && root.child('users').child(auth.uid).child('role').val() === 'driver'
+    //   STUDENT  = auth != null && 2FA && auth.token.email_verified === true && email ends with @ciit.edu.ph
+    //   (REQUIRE_2FA_FOR_STUDENTS = false in the app? then remove the 2FA term from every STUDENT expression.)
+    // A password-only session (no second factor) can't read or write any shuttle data.
+    ".read": false,
+    ".write": false,
+
     "users": {
       "$uid": {
+        // own role only (needed during login, before the second factor); roles are set by an admin, never by the app
         ".read": "auth != null && auth.uid === $uid",
-        "role": {
-          ".write": "auth != null && auth.uid === $uid && !data.exists()",
-          ".validate": "newData.val() === 'driver' || newData.val() === 'student'"
-        }
+        ".write": false
       }
     },
-    "shuttle": {
-      "state": {
-        ".read": "auth != null",
-        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'driver'"
-      },
-      "queue": {
-        ".read": "auth != null",
-        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'driver'",
-        "$uid": {
-          ".write": "auth != null && auth.uid === $uid"
+
+    "schedule": {
+      ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null",
+      ".write": false
+    },
+
+    "shuttles": {
+      "$sid": {
+        "state": {
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && (root.child('users').child(auth.uid).child('role').val() === 'driver' || (auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)))",
+          ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'",
+          "status": { ".validate": "newData.isString() && newData.val().matches(/^(OFFLINE|AT_TOWER|EN_ROUTE)$/)" },
+          "tower": { ".validate": "newData.isString() && newData.val().matches(/^(INTERWEAVE|GLITCH)$/)" },
+          "toTower": { ".validate": "newData.isString() && newData.val().matches(/^(INTERWEAVE|GLITCH)$/)" },
+          "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
+          "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
+          "speed": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100" },
+          "heading": { ".validate": "newData.isNumber()" },
+          "etaToDestSec": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 86400" },
+          "progress": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+          "seatsTaken": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+          "capacity": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 60" },
+          "scheduledDepartureMs": { ".validate": "newData.isNumber()" },
+          "expectedDepartureMs": { ".validate": "newData.isNumber()" },
+          "delayMin": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 600" },
+          "arrivedAtMs": { ".validate": "newData.isNumber() && newData.val() <= now + 120000" },
+          "departedAtMs": { ".validate": "newData.isNumber() && newData.val() <= now + 120000" },
+          "updatedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "connected": { ".validate": "newData.isBoolean()" },
+          "currentTripId": { ".validate": "newData.isString() && newData.val().length < 64" },
+          "tripNumber": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "note": { ".validate": "newData.isString() && newData.val().length <= 140" },
+          "$other": { ".validate": false }
+        },
+
+        "queue": {
+          // counts per tower are shown to everyone; entries hold no personal data (uid key, tower, status, times)
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && (root.child('users').child(auth.uid).child('role').val() === 'driver' || (auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)))",
+          "$uid": {
+            // a student writes ONLY their own entry (idempotent: same key every time, no cooldown needed)
+            ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && ((auth.uid === $uid && auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)) || root.child('users').child(auth.uid).child('role').val() === 'driver')",
+            ".validate": "newData.hasChildren(['tower', 'status', 'since', 'lastSeen'])",
+            "tower": { ".validate": "newData.isString() && newData.val().matches(/^(INTERWEAVE|GLITCH)$/)" },
+            "status": { ".validate": "newData.isString() && newData.val().matches(/^(coming|waiting)$/)" },
+            "since": { ".validate": "newData.isNumber() && newData.val() <= now && newData.val() > now - 86400000" },
+            "lastSeen": { ".validate": "newData.isNumber() && newData.val() <= now" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "boardings": {
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'",
+          "$uid": {
+            ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && ((auth.uid === $uid && auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)) || root.child('users').child(auth.uid).child('role').val() === 'driver')",
+            ".validate": "newData.hasChildren(['tower', 'ts'])",
+            "tower": { ".validate": "newData.isString() && newData.val().matches(/^(INTERWEAVE|GLITCH)$/)" },
+            "ts": { ".validate": "newData.isNumber() && newData.val() <= now" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "events": {
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && (root.child('users').child(auth.uid).child('role').val() === 'driver' || (auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)))",
+          ".indexOn": ["ts"],
+          "$id": {
+            ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'",
+            ".validate": "newData.hasChildren(['type', 'text', 'target', 'ts'])",
+            "type": { ".validate": "newData.isString() && newData.val().matches(/^(ON_THE_WAY|ARRIVING|ARRIVED|DELAYED|VAN_FULL|MESSAGE)$/)" },
+            "text": { ".validate": "newData.isString() && newData.val().length <= 140" },
+            "target": { ".validate": "newData.isString() && newData.val().matches(/^(ALL|INTERWEAVE|GLITCH)$/)" },
+            "ts": { ".validate": "newData.isNumber() && newData.val() <= now" },
+            "etaSec": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "trips": {
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'",
+          ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'"
+        },
+
+        "counters": {
+          // students read today's totals (trip number, average ride / dwell for the ETA)
+          ".read": "auth != null && auth.token.firebase.sign_in_second_factor != null && (root.child('users').child(auth.uid).child('role').val() === 'driver' || (auth.token.email_verified === true && auth.token.email.matches(/.*@ciit\\.edu\\.ph$/)))",
+          ".write": "auth != null && auth.token.firebase.sign_in_second_factor != null && root.child('users').child(auth.uid).child('role').val() === 'driver'"
         }
       }
     }

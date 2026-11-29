@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import ph.edu.ciit.shuttletracker.ui.theme.AppFont
 import ph.edu.ciit.shuttletracker.ui.theme.Brand
 
@@ -49,6 +52,8 @@ fun FigmaBox(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     contentAlignment: Alignment = Alignment.Center,
+    /** Spoken by screen readers for tappable boxes. */
+    label: String? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val s: Shape = shape ?: RoundedCornerShape(fdp(radius))
@@ -57,7 +62,8 @@ fun FigmaBox(
     m = m.background(color.copy(alpha = color.alpha * alpha), s)
     if (borderColor != null) m = m.border(fdp(borderWidth), borderColor, s)
     m = m.clip(s)
-    if (onClick != null) m = m.clickable(onClick = onClick)
+    if (onClick != null) m = m.clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+    if (label != null) m = m.semantics { contentDescription = label }
     Box(m, contentAlignment = contentAlignment, content = content)
 }
 
@@ -107,7 +113,7 @@ fun FigmaText(
         text = text,
         modifier = Modifier.figma(x, y, w, h).then(modifier),
         color = color,
-        fontSize = fsp(size),
+        fontSize = fsp(maxOf(size, MIN_TEXT)),
         fontWeight = weight,
         fontFamily = AppFont,
         fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
@@ -129,10 +135,11 @@ fun FigmaIcon(
     size: Float,
     tint: Color = Color.White,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
 ) {
     Icon(
         imageVector = icon,
-        contentDescription = null,
+        contentDescription = contentDescription,
         tint = tint,
         modifier = Modifier.figma(x, y, size, size).then(modifier),
     )
@@ -182,12 +189,12 @@ fun FigmaButton(
     FigmaBox(
         x = x, y = y, w = w, h = h, color = background, radius = radius,
         alpha = if (enabled) 1f else 0.55f, borderColor = borderColor, modifier = modifier,
-        onClick = if (enabled) onClick else null,
+        onClick = if (enabled) onClick else null, label = text,
     ) {
         Text(
             text = text,
             color = contentColor,
-            fontSize = fsp(textSize),
+            fontSize = fsp(maxOf(textSize, MIN_TEXT)),
             fontWeight = weight,
             fontFamily = AppFont,
             maxLines = 1,
