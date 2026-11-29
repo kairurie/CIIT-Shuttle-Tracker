@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.ShuttleTracker" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/shuttle_navy</item>
+    </style>
+</resources>

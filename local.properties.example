@@ -1,0 +1,2 @@
+# Copy these lines into local.properties (Android Studio already created that file; keep its sdk.dir line)
+MAPS_API_KEY=PASTE_YOUR_GOOGLE_MAPS_KEY_HERE
